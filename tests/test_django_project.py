@@ -155,6 +155,7 @@ def test_owner_list_and_detail(client, owner, rehearsal, django_user_model):
     assert response.status_code == 200
     assert response.context['rehearsal'] == rehearsal
     assert rehearsal.room.name in response.content.decode()
-    assert client.get(reverse('rehearsals:rehearsal_detail', args=[foreign.pk + 1])).status_code == 404
+    missing_url = reverse('rehearsals:rehearsal_detail', args=[foreign.pk + 1])
+    assert client.get(missing_url).status_code == 404
     client.force_login(other)
     assert list(client.get(list_url).context['rehearsals']) == [foreign]
