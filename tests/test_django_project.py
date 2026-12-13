@@ -1,42 +1,13 @@
-from datetime import timedelta, time
+from datetime import timedelta
 
 import pytest
 from django.urls import reverse
 from django.utils import timezone
-from rehearsals.models import Band, Rehearsal
+from rehearsals.models import Rehearsal
 from rehearsals.forms import RehearsalForm
 from rooms.models import Room
 
 pytestmark = pytest.mark.django_db
-
-
-@pytest.fixture
-def owner(django_user_model):
-    return django_user_model.objects.create_user(
-        'owner', password='Strong-pass-842!', email='owner@example.test')
-
-
-@pytest.fixture
-def payload():
-    room = Room.objects.create(name='Studio', capacity=20)
-    band = Band.objects.create(name='Band', genre='Rock', members_count=4)
-    return dict(
-        room=room.pk,
-        band=band.pk,
-        rehearsal_date=timezone.localdate() +
-        timedelta(
-            days=1),
-        start_time='19:00')
-
-
-@pytest.fixture
-def rehearsal(owner, payload):
-    return Rehearsal.objects.create(
-        owner=owner,
-        room_id=payload['room'],
-        band_id=payload['band'],
-        rehearsal_date=payload['rehearsal_date'],
-        start_time=time(19))
 
 
 @pytest.mark.parametrize('name',
@@ -138,3 +109,52 @@ def test_room_photo_permission(client, owner, payload):
     assert client.get(url).status_code == 200
     owner.user_permissions.clear()
     assert client.get(url).status_code == 403
+
+
+def test_login_logout(client, owner):
+    response = client.post(reverse('login'), {
+        'username': owner.username,
+        'password': 'Strong-pass-842!',
+    })
+    assert response.url == reverse('rehearsals:rehearsals')
+    assert client.get(reverse('profile')).status_code == 200
+    assert client.post(reverse('logout')).url == reverse('homepage:index')
+    assert client.get(reverse('profile')).status_code == 302
+
+
+def test_rehearsal_relations_and_querysets(rehearsal):
+    assert rehearsal.room.rehearsals.get() == rehearsal
+    assert rehearsal.band.rehearsals.get() == rehearsal
+    assert rehearsal.owner.rehearsals.get() == rehearsal
+    assert list(Rehearsal.objects.active().for_date(rehearsal.rehearsal_date)) == [rehearsal]
+    assert not Rehearsal.objects.active().for_date(rehearsal.rehearsal_date + timedelta(days=1))
+    rehearsal.status = Rehearsal.Status.CANCELLED
+    rehearsal.save(update_fields=['status'])
+    assert list(Rehearsal.objects.cancelled()) == [rehearsal]
+    rehearsal.status = Rehearsal.Status.COMPLETED
+    rehearsal.save(update_fields=['status'])
+    assert list(Rehearsal.objects.completed()) == [rehearsal]
+    assert not Rehearsal.objects.active()
+
+
+def test_owner_list_and_detail(client, owner, rehearsal, django_user_model):
+    other = django_user_model.objects.create_user('other')
+    foreign = Rehearsal.objects.create(
+        band=rehearsal.band, room=rehearsal.room, owner=other,
+        rehearsal_date=rehearsal.rehearsal_date + timedelta(days=1),
+        start_time=rehearsal.start_time,
+    )
+    client.force_login(owner)
+    list_url = reverse('rehearsals:rehearsals')
+    detail_url = reverse('rehearsals:rehearsal_detail', args=[rehearsal.pk])
+    assert list_url == '/rehearsals/'
+    assert detail_url == f'/rehearsals/{rehearsal.pk}/'
+    assert reverse('rehearsals:rehearsal_edit', args=[rehearsal.pk]) == detail_url + 'edit/'
+    assert list(client.get(list_url).context['rehearsals']) == [rehearsal]
+    response = client.get(detail_url)
+    assert response.status_code == 200
+    assert response.context['rehearsal'] == rehearsal
+    assert rehearsal.room.name in response.content.decode()
+    assert client.get(reverse('rehearsals:rehearsal_detail', args=[foreign.pk + 1])).status_code == 404
+    client.force_login(other)
+    assert list(client.get(list_url).context['rehearsals']) == [foreign]
