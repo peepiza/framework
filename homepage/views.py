@@ -1,7 +1,7 @@
-"""Представления для главной страницы."""
-from django.shortcuts import render
+from django.views.generic import TemplateView
+from rehearsal_planner.mixins import DataMixin
 
 
-def index(request):
-    """Главная страница."""
-    return render(request, "homepage/index.html")
+class HomeView(DataMixin, TemplateView):
+    template_name = "homepage/index.html"
+    page_title = "Главная"

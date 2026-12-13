@@ -3,6 +3,7 @@ import sqlite3
 
 DB_PATH = "data/rehearsal_planner.sqlite"
 
+
 def get_connection():
     """Создать соединение с базой данных и включить внешние ключи."""
     conn = sqlite3.connect(DB_PATH)

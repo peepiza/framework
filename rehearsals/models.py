@@ -1,4 +1,5 @@
 from django.db import models
+from django.conf import settings
 
 
 class Band(models.Model):
@@ -40,6 +41,9 @@ class Rehearsal(models.Model):
         COMPLETED = "completed", "Завершена"
 
     objects = RehearsalQuerySet.as_manager()
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                              null=True, blank=True, related_name="rehearsals", verbose_name="Владелец")
 
     band = models.ForeignKey(
         Band,
