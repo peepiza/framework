@@ -13,5 +13,6 @@ class Command(BaseCommand):
                 content_type__app_label='rooms',
                 codename__in=[
                     'view_room',
-                    'change_room']))
+                    'change_room',
+                    'change_room_image']))
         self.stdout.write(self.style.SUCCESS('Группа настроена'))

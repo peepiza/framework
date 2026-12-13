@@ -1,6 +1,6 @@
 from datetime import date
 
-from django.contrib.auth.decorators import permission_required
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
@@ -46,9 +46,11 @@ def room_by_slug(request, slug):
     return render(request, "rooms/room_detail.html", {"room": room})
 
 
-@permission_required("rooms.change_room", raise_exception=True)
 @require_http_methods(["GET", "POST"])
 def room_image(request, room_id):
+    if not (request.user.has_perm("rooms.change_room")
+            or request.user.has_perm("rooms.change_room_image")):
+        raise PermissionDenied
     room = get_object_or_404(Room, pk=room_id)
     if request.method == "POST":
         form = RoomImageForm(request.POST, request.FILES, instance=room)

@@ -28,6 +28,7 @@ class Room(models.Model):
         ordering = ("name", "pk")
         verbose_name = "Помещение"
         verbose_name_plural = "Помещения"
+        permissions = [("change_room_image", "Может изменять фотографию помещения")]
 
     def __str__(self) -> str:
         return self.name

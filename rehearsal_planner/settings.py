@@ -148,4 +148,4 @@ LOGOUT_REDIRECT_URL = "homepage:index"
 EMAIL_BACKEND = "django.core.mail.backends.filebased.EmailBackend"
 EMAIL_FILE_PATH = BASE_DIR / "sent_emails"
 DEFAULT_FROM_EMAIL = "rehearsals@example.test"
-AUTH_USER_MODEL = 'auth.User'
+AUTH_USER_MODEL = "users.User"

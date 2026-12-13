@@ -110,14 +110,31 @@ def test_profile(client, owner):
     assert client.post(
         reverse('profile_edit'),
         dict(
-            username=owner.username,
+            username='another-login',
             email=owner.email,
+            name='Anna',
             first_name='Anna')).status_code == 302
     owner.refresh_from_db()
     assert owner.first_name == 'Anna'
+    assert owner.name == 'Anna'
+    assert owner.username == 'owner'
 
 
 def test_password_reset(client, owner, mailoutbox, settings):
     settings.EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
     assert client.post(reverse('password_reset'), {'email': owner.email}).status_code == 302
     assert len(mailoutbox) == 1
+
+
+def test_room_photo_permission(client, owner, payload):
+    from django.contrib.auth.models import Permission
+
+    client.force_login(owner)
+    url = reverse('rooms:room_image', args=[payload['room']])
+    assert client.get(url).status_code == 403
+    owner.user_permissions.add(Permission.objects.get(
+        content_type__app_label='rooms', codename='change_room_image',
+    ))
+    assert client.get(url).status_code == 200
+    owner.user_permissions.clear()
+    assert client.get(url).status_code == 403
