@@ -1,10 +1,13 @@
-from django.contrib.auth.decorators import permission_required
-from django.core.paginator import Paginator
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.views.generic import ListView, DetailView, CreateView, UpdateView
+from django.urls import reverse
+from rehearsal_planner.mixins import DataMixin
 from django.db.models import Count, F, Q
 from django.db import OperationalError, transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.http import require_POST
 
 from .forms import SORTS, RehearsalFilterForm, RehearsalForm
 from .models import Band, Rehearsal
@@ -28,24 +31,39 @@ def rehearsal_queryset(filters):
     return queryset.order_by(*SORTS.get(filters.get("sort"), SORTS["recent"]))
 
 
-def rehearsals(request):
-    form = RehearsalFilterForm(request.GET if request.GET else None)
-    queryset = Rehearsal.objects.all()
-    if form.is_bound:
-        queryset = rehearsal_queryset(form.cleaned_data) if form.is_valid() else queryset.none()
-    items = queryset.annotate(band_name=F("band__name"), room_name=F("room__name"))
-    page = Paginator(items, 5).get_page(request.GET.get("page"))
-    params = request.GET.copy()
-    params.pop("page", None)
-    return render(request, "rehearsals/rehearsal_list.html", {
-        "rehearsals": page, "page": page, "params": params.urlencode(), "filter_form": form,
-    })
+class RehearsalListView(DataMixin, LoginRequiredMixin, ListView):
+    template_name = "rehearsals/rehearsal_list.html"
+    context_object_name = "rehearsals"
+    page_title = "Репетиции"
+    paginate_by = 5
+
+    def get_queryset(self):
+        self.filter_form = RehearsalFilterForm(self.request.GET or None)
+        qs = visible_rehearsals(self.request.user)
+        if self.filter_form.is_bound:
+            qs = rehearsal_queryset(self.filter_form.cleaned_data).filter(
+                pk__in=qs) if self.filter_form.is_valid() else qs.none()
+        return qs.annotate(band_name=F("band__name"), room_name=F("room__name"))
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["filter_form"] = self.filter_form
+        return context
 
 
-def rehearsal_detail(request, rehearsal_id):
-    queryset = Rehearsal.objects.select_related("room", "band")
-    rehearsal = get_object_or_404(queryset, pk=rehearsal_id)
-    return render(request, "rehearsals/rehearsal_detail.html", {"rehearsal": rehearsal})
+class RehearsalDetailView(DataMixin, LoginRequiredMixin, DetailView):
+    template_name = "rehearsals/rehearsal_detail.html"
+    context_object_name = "rehearsal"
+    pk_url_kwarg = "rehearsal_id"
+    page_title = "Репетиция"
+
+    def get_queryset(self):
+        return visible_rehearsals(self.request.user).select_related("room", "band", "owner")
+
+
+def visible_rehearsals(user):
+    qs = Rehearsal.objects.all()
+    return qs if user.is_superuser else qs.filter(owner=user)
 
 
 def statistics(request):
@@ -61,46 +79,53 @@ def statistics(request):
     return render(request, "rehearsals/statistics.html", {"statistics": stats, "totals": totals})
 
 
-def _rehearsal_form(request, rehearsal=None):
-    form = RehearsalForm(
-        request.POST if request.method == "POST" else None,
-        instance=rehearsal,
-        initial={"rehearsal_date": timezone.localdate()} if rehearsal is None else None,
-    )
-    if request.method == "POST":
+class RehearsalFormMixin(DataMixin, LoginRequiredMixin):
+    model = Rehearsal
+    form_class = RehearsalForm
+    template_name = "rehearsals/rehearsal_form.html"
+    pk_url_kwarg = "rehearsal_id"
+
+    def get_success_url(self):
+        return reverse("rehearsals:rehearsal_detail", kwargs={"rehearsal_id": self.object.pk})
+
+    def post(self, request, *args, **kwargs):
         try:
             with transaction.atomic():
-                if rehearsal is not None:
-                    rehearsal.refresh_from_db(fields=["status"])
-                if form.is_valid():
-                    saved = form.save(commit=False)
-                    saved.save(update_fields=form.Meta.fields if rehearsal is not None else None)
-                    return redirect("rehearsals:rehearsal_detail", rehearsal_id=saved.pk)
+                return super().post(request, *args, **kwargs)
         except OperationalError as error:
             if "locked" not in str(error).lower():
                 raise
+            form = self.get_form()
             form.add_error(None, "База занята. Повторите попытку.")
-    return render(request, "rehearsals/rehearsal_form.html", {
-        "form": form, "rehearsal": rehearsal,
-    })
+            return self.form_invalid(form)
 
 
-@permission_required("rehearsals.add_rehearsal", raise_exception=True)
-@require_http_methods(["GET", "POST"])
-def rehearsal_create(request):
-    return _rehearsal_form(request)
+class RehearsalCreateView(RehearsalFormMixin, CreateView):
+    page_title = "Новая репетиция"
+
+    def get_initial(self):
+        return {"rehearsal_date": timezone.localdate()}
+
+    def form_valid(self, form):
+        form.instance.owner = self.request.user
+        return super().form_valid(form)
 
 
-@permission_required("rehearsals.change_rehearsal", raise_exception=True)
-@require_http_methods(["GET", "POST"])
-def rehearsal_edit(request, rehearsal_id):
-    rehearsal = get_object_or_404(Rehearsal, pk=rehearsal_id)
-    return _rehearsal_form(request, rehearsal)
+class RehearsalUpdateView(RehearsalFormMixin, UpdateView):
+    page_title = "Редактирование репетиции"
+
+    def get_queryset(self):
+        return visible_rehearsals(self.request.user)
+
+    def form_valid(self, form):
+        self.object = form.save(commit=False)
+        self.object.save(update_fields=form.Meta.fields)
+        return redirect(self.get_success_url())
 
 
-@permission_required("rehearsals.change_rehearsal", raise_exception=True)
+@login_required
 @require_POST
 def rehearsal_cancel(request, rehearsal_id):
-    rehearsal = get_object_or_404(Rehearsal, pk=rehearsal_id)
+    rehearsal = get_object_or_404(visible_rehearsals(request.user), pk=rehearsal_id)
     Rehearsal.objects.active().filter(pk=rehearsal.pk).update(status=Rehearsal.Status.CANCELLED)
     return redirect("rehearsals:rehearsal_detail", rehearsal_id=rehearsal.pk)

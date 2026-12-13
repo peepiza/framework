@@ -100,6 +100,10 @@ class RehearsalPagesTests(TestCase):
                 status=Rehearsal.Status.CANCELLED if day == 6 else Rehearsal.Status.ACTIVE,
             )
 
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        self.client.force_login(get_user_model().objects.create_user("admin", is_superuser=True))
+
     def test_filters_and_pagination(self):
         response = self.client.get("/rehearsals/", {
             "room": self.room.pk, "band": self.band.pk, "q": "Ансамбль", "sort": "oldest",
@@ -243,7 +247,7 @@ class RehearsalFormsTests(TestCase):
         from django.test import Client
 
         anonymous = Client()
-        self.assertEqual(anonymous.get("/rehearsals/new/").status_code, 403)
+        self.assertEqual(anonymous.get("/rehearsals/new/").status_code, 302)
         client = Client(enforce_csrf_checks=True)
         client.force_login(self.operator)
         self.assertEqual(client.post("/rehearsals/new/", self.payload).status_code, 403)

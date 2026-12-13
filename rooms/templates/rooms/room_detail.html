@@ -11,7 +11,7 @@
             {% else %}
                 <p class="text-muted">Фотография пока отсутствует.</p>
             {% endif %}
-            {% if perms.rooms.change_room %}
+            {% if perms.rooms.change_room or perms.rooms.change_room_image %}
                 <a class="btn btn-outline-primary mb-3" href="{% url 'rooms:room_image' room.pk %}">Изменить фотографию</a>
             {% endif %}
             <p class="card-text"><strong>ID:</strong> {{ room.id }}</p>

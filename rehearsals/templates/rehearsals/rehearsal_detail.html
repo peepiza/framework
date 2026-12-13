@@ -16,7 +16,7 @@
             </p>
         </div>
     </div>
-    {% if perms.rehearsals.change_rehearsal %}
+    {% if user.is_superuser or rehearsal.owner_id == user.id %}
         <div class="d-flex gap-2 mt-3">
             <a class="btn btn-primary" href="{% url 'rehearsals:rehearsal_edit' rehearsal.pk %}">Редактировать</a>
             {% if rehearsal.status == "active" %}

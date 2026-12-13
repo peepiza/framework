@@ -3,3 +3,5 @@ django-debug-toolbar>=6.2,<7
 Pillow>=11
 pytest>=8.0
 flake8>=7.0
+
+pytest-django>=4.9

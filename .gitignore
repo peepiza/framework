@@ -36,3 +36,13 @@ ENV/
 # Django uploads and collected static files
 /media/
 /staticfiles/
+
+/sent_emails/
+
+.DS_Store
+*.sqlite3.backup
+
+# Local verification artifacts and database backups
+/report-evidence/
+*.bak
+*.backup
